@@ -1,5 +1,22 @@
 # Contributor instructions
 
+## Gym reference
+
+- Before answering gym, equipment, exercise-substitution, or current-plan questions,
+  read `data/gym-reference.json` when it exists, then the relevant private plan config.
+  Use the local workout database for logged performance; sync through the CLI when
+  current Hevy data is needed.
+- Treat this reference as the starting point. Do not repeat equipment scouting or
+  research already resolved there. Research only an actual gap, conflicting or stale
+  information, or an explicit request to verify a source.
+- Prefer user-confirmed equipment observations over generic website inventories.
+  Keep confirmed facts, proposed substitutions, and changes actually applied to
+  local configs or saved Hevy routines distinct. Do not infer that editing a logged
+  workout also updated the saved routine.
+- Update the ignored reference when the user confirms new equipment, preferences,
+  substitutions, or corrections. Keep personal gym details and workout data out of
+  tracked instructions, examples, and commits.
+
 ## Running gym cards
 
 - Use the existing `uv run hevy-coach` CLI for workout syncs, gym cards, and saved
