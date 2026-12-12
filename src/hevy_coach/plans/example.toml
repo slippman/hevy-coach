@@ -1,0 +1,7 @@
+# Copy this registry and the referenced plans to your private data directory.
+[plans]
+default = "self_made"
+
+[plans.files]
+self_made = "../default_config.toml"
+bls = "bls.toml"

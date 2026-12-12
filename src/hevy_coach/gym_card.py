@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass, replace
 from datetime import date, datetime
+from math import floor
 
 from .coach import _matches, coaching_history, shared_exercise_decision, working_sets
 from .models import ExercisePolicy, RoutinePolicy, SetRecord
@@ -32,6 +33,10 @@ class CardItem:
     rep_max: int | None = None
     canonical_exercise: str = ""
     warmup_set_count: int = 0
+    plan_type: str = "self_made"
+    rest_seconds: tuple[int, int] | None = None
+    effort_rpe: tuple[float, float] | None = None
+    warmup_rest_seconds: int | None = None
 
     @property
     def warmup_count(self) -> int:
@@ -66,7 +71,12 @@ def _policy(name: str, policies: list[ExercisePolicy]) -> ExercisePolicy | None:
 
 def _latest_exercise_session(records: list[SetRecord], policy: ExercisePolicy) -> list[SetRecord]:
     """Return the latest session for one exercise, regardless of routine completeness."""
-    matches = [record for record in records if _matches(record.exercise, policy)]
+    matches = [
+        record
+        for record in records
+        if _matches(record.exercise, policy)
+        and (policy.history_since is None or local_date(record.started_at) >= policy.history_since)
+    ]
     if not matches:
         return []
     latest = max(record.started_at for record in matches)
@@ -140,7 +150,7 @@ def build_card(
         if routine:
             policy = replace(policy, sets=routine.working_set_count(canonical, policy.sets))
         matches = _latest_exercise_session(history, policy)
-        if not matches:
+        if not matches and not (policy.plan_type == "bls" and policy.starting_weight is not None):
             continue
         history_status = (
             "limited"
@@ -148,8 +158,10 @@ def build_card(
             <= 1
             else "established"
         )
+        if not matches:
+            history_status = "new"
         selected = working_sets(matches, policy.sets)
-        if not selected:
+        if not selected and matches:
             continue
         ramp_up = [item for item in matches if item not in selected]
         warmup = None
@@ -172,6 +184,25 @@ def build_card(
         decision = shared_exercise_decision(
             history, source_policy, routine, routines or ([routine] if routine else [])
         )
+        if policy.plan_type == "bls":
+            history_status = decision.recommendation.history_status
+        if routine and routine.warmup_protocol:
+            # The destination plan, not the source routine, determines next-session warm-ups.
+            warmup_sets = ()
+            if canonical == routine.exercises[0] and decision.target_weight is not None:
+                warmup_sets = tuple(
+                    CardSet(
+                        number,
+                        max(
+                            policy.minimum_weight,
+                            floor(decision.target_weight * fraction / policy.warmup_increment + 0.5)
+                            * policy.warmup_increment,
+                        ),
+                        reps,
+                    )
+                    for number, (fraction, reps) in enumerate(routine.warmup_protocol, start=1)
+                )
+            warmup = ", ".join(f"{item.weight:g} lb × {item.reps}" for item in warmup_sets) or None
         if policy.progression == "duration":
             weight = decision.target_weight
             target_reps: tuple[int, ...] = ()
@@ -206,7 +237,7 @@ def build_card(
                 warmup,
                 warmup_sets + planned_working_sets,
                 history_status,
-                local_date(max(item.started_at for item in matches)),
+                local_date(max(item.started_at for item in matches)) if matches else None,
                 policy.progression,
                 superset_labels.get(canonical),
                 decision.reasoning_category.value,
@@ -219,6 +250,12 @@ def build_card(
                 decision.rep_max,
                 canonical,
                 len(warmup_sets),
+                policy.plan_type,
+                policy.rest_seconds,
+                (policy.effort_min_rpe, policy.progression_max_rpe)
+                if policy.effort_min_rpe is not None
+                else None,
+                routine.warmup_rest_seconds if routine and routine.warmup_protocol else None,
             )
         )
     display = routine.display_title if routine else title
@@ -257,6 +294,18 @@ def render_card(
     if explain:
         blocks.append("COACH'S SUMMARY\n" + "\n".join(_coach_summary(items)))
     blocks.append(_workout_table(items))
+    if any(item.plan_type == "bls" for item in items):
+        blocks.append(
+            "Complete all working sets of one exercise before moving to the next.\n"
+            + "\n".join(
+                f"{item.exercise}: rest {item.rest_seconds[0]}–{item.rest_seconds[1]} sec; target RPE {item.effort_rpe[0]:g}–{item.effort_rpe[1]:g}."
+                for item in items
+                if item.rest_seconds and item.effort_rpe
+            )
+        )
+        rests = {item.warmup_rest_seconds for item in items if item.warmup_rest_seconds}
+        if rests:
+            blocks.append(f"Warm-up rest: {min(rests)} sec after each warm-up set.")
     section_labels = list(dict.fromkeys(item.section_label for item in items if item.section_label))
     if section_labels:
         blocks.append("\n".join(section_labels))
@@ -309,7 +358,8 @@ def _compact_target(item: CardItem) -> str:
 
 
 def _coach_summary(items: list[CardItem]) -> list[str]:
-    lines: list[str] = []
+    lines = [f"{item.exercise}: {item.explanation}" for item in items if item.plan_type == "bls"]
+    items = [item for item in items if item.plan_type != "bls"]
     by_reason: dict[str, list[CardItem]] = {}
     for item in items:
         by_reason.setdefault(item.reasoning_category, []).append(item)
@@ -428,6 +478,10 @@ def card_json(title: str, items: list[CardItem], unknown_exercises: tuple[str, .
                 "warmup": item.warmup,
                 "history_status": item.history_status,
                 "progression": item.progression,
+                "plan_type": item.plan_type,
+                "rest_seconds": list(item.rest_seconds) if item.rest_seconds else None,
+                "effort_rpe": list(item.effort_rpe) if item.effort_rpe else None,
+                "warmup_rest_seconds": item.warmup_rest_seconds,
                 "reasoning_category": item.reasoning_category,
                 "explanation": item.explanation,
                 "last_performance": {

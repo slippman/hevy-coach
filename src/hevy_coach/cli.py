@@ -16,8 +16,16 @@ import click
 
 from .api_sync import sync_workouts
 from .clipboard import Clipboard
-from .coach import _matches, working_sets
-from .config import load_config, load_routine_policies, resolve_routine
+from .coach import _matches, routine_warmup_count, working_sets
+from .config import (
+    load_config,
+    load_history_policies,
+    load_history_routines,
+    load_routine_policies,
+    plan_paths,
+    resolve_plan_path,
+    resolve_routine,
+)
 from .gym_card import (
     build_card,
     card_json,
@@ -72,9 +80,30 @@ def _db_option(function):
     )(function)
 
 
-@click.group()
+class CoachGroup(click.Group):
+    def invoke(self, ctx):
+        try:
+            return super().invoke(ctx)
+        except (ValueError, FileNotFoundError) as error:
+            raise click.ClickException(str(error)) from error
+
+
+@click.group(cls=CoachGroup)
 def main() -> None:
     """Persist Hevy exports and generate next-session coaching."""
+
+
+@main.command("plans")
+@click.option("--config", type=click.Path(exists=True, path_type=Path), default=None)
+@_db_option
+def plans(config: Path | None, db: Path) -> None:
+    """List plan files and the configured default without changing it."""
+    config = _config_for_database(config, db)
+    default, paths = plan_paths(config)
+    if not paths:
+        click.echo(f"Single-plan config: {resolve_plan_path(config)}")
+    for name, path in paths.items():
+        click.echo(f"{name}{' (default)' if name == default else ''}: {path}")
 
 
 @main.command("import")
@@ -136,13 +165,16 @@ def sync_command(since: datetime | None, all_history: bool, db: Path) -> None:
 @click.option("--clipboard", is_flag=True, help="copy Markdown to the macOS clipboard")
 @click.option("--json", "as_json", is_flag=True, help="write structured JSON to stdout")
 @click.option("--config", type=click.Path(exists=True, path_type=Path), default=None)
+@click.option("--plan", help="override the default plan for this report")
 @_db_option
-def report(latest: bool, clipboard: bool, as_json: bool, config: Path | None, db: Path) -> None:
+def report(
+    latest: bool, clipboard: bool, as_json: bool, config: Path | None, plan: str | None, db: Path
+) -> None:
     """Save and print a report for the latest workout."""
     del latest
     config = _config_for_database(config, db)
-    _, policies = load_config(config)
-    routines = load_routine_policies(config)
+    _, policies = load_config(config, plan)
+    routines = load_routine_policies(config, plan)
     with database(db) as connection:
         latest_records = latest_workout_records(connection)
         if not latest_records:
@@ -168,7 +200,7 @@ def report(latest: bool, clipboard: bool, as_json: bool, config: Path | None, db
             routine_policies,
             history_records=history_records,
             routine=routine,
-            history_routines=routines,
+            history_routines=load_history_routines(config),
         )
     rendered = markdown(payload)
     reports = db.parent / "reports"
@@ -252,6 +284,7 @@ def _choose_workout(titles: list[str], requested: str | None, json_output: bool 
     help="after approval, update the saved Hevy routine to match the card",
 )
 @click.option("--config", type=click.Path(exists=True, path_type=Path), default=None)
+@click.option("--plan", help="override the default plan for this card")
 @_db_option
 def gym_card(
     workout: str | None,
@@ -263,6 +296,7 @@ def gym_card(
     explain: bool,
     update_hevy: bool,
     config: Path | None,
+    plan: str | None,
     db: Path,
 ) -> None:
     """Build a compact next-session card for a configured routine."""
@@ -273,10 +307,16 @@ def gym_card(
     if update_hevy and as_json:
         raise click.UsageError("--update-hevy cannot be combined with --json.")
     config = _config_for_database(config, db)
-    _, policies = load_config(config)
-    routines = load_routine_policies(config)
+    _, policies = load_config(config, plan)
+    routines = load_routine_policies(config, plan)
     with database(db) as connection:
         titles = workout_titles(connection)
+        if any(policy.plan_type == "bls" for policy in policies):
+            titles += [
+                routine.title
+                for routine in routines
+                if not any(resolve_routine(title, [routine]) for title in titles)
+            ]
         visible = (
             titles
             if include_all
@@ -304,17 +344,22 @@ def gym_card(
         last_sync = latest_api_synced_at(connection)
         history_records = all_records(connection)
     title, items = build_card(
-        routine, selected, records, policies, history_records=history_records, routines=routines
+        routine,
+        selected,
+        records,
+        policies,
+        history_records=history_records,
+        routines=load_history_routines(config),
     )
     if not items:
         raise click.ClickException(f"No configured strength exercises found for {selected!r}.")
     unknown = unknown_routine_exercises(routine, records, policies)
-    source_date = oldest_card_source_date(items) or local_date(
-        max(record.started_at for record in records)
-    )
+    source_date = oldest_card_source_date(items)
+    if source_date is None and records:
+        source_date = local_date(max(record.started_at for record in records))
     today = local_date(datetime.now().astimezone())
     now_utc = as_utc(datetime.now().astimezone())
-    _, stale = freshness_line(source_date, today)
+    stale = freshness_line(source_date, today)[1] if source_date else False
     sync_fresh = bool(
         last_sync is not None and timedelta(0) <= now_utc - as_utc(last_sync) <= timedelta(hours=24)
     )
@@ -346,8 +391,8 @@ def gym_card(
     )
     if as_json:
         payload = card_json(title, items, unknown)
-        payload["source_workout_date"] = source_date.isoformat()
-        payload["source_workout_age_days"] = (today - source_date).days
+        payload["source_workout_date"] = source_date.isoformat() if source_date else None
+        payload["source_workout_age_days"] = (today - source_date).days if source_date else None
         payload["routine_session_old"] = stale
         payload["database_sync_fresh"] = sync_fresh
         payload["history_may_be_stale"] = history_may_be_stale
@@ -406,8 +451,8 @@ def gym_card(
 
 def _show_exercise_history(exercise: str, limit: int, db: Path) -> None:
     config = _config_for_database(None, db)
-    _, policies = load_config(config)
-    routines = load_routine_policies(config)
+    policies = load_history_policies(config)
+    routines = load_history_routines(config)
     with database(db) as connection:
         summaries = exercise_summaries(connection)
         stored = [item.title for item in summaries]
@@ -464,9 +509,7 @@ def _show_exercise_history(exercise: str, limit: int, db: Path) -> None:
     rows = []
     for (started_at, title), sets in list(sessions.items())[:limit]:
         routine = resolve_routine(title, routines)
-        warmup_count = (
-            routine.warmup_set_count(policy.name) if routine and policy is not None else 0
-        )
+        warmup_count = routine_warmup_count(routine, policy)
         working = working_sets(sets, policy.sets if policy else None, warmup_count)
         warmups = [item for item in sets if item not in working]
         reps = sum(item.reps or 0 for item in working)
@@ -559,8 +602,8 @@ def _workout_set_payload(item, classification: str) -> dict:
 def workout_show(identifier: str, as_json: bool, normalize_order: bool, db: Path) -> None:
     """Show one stored workout by ID, date, or title."""
     config = _config_for_database(None, db)
-    _, policies = load_config(config)
-    routines = load_routine_policies(config)
+    policies = load_history_policies(config)
+    routines = load_history_routines(config)
     with database(db) as connection:
         summaries = recent_workouts(connection, 100000)
         selected = (
@@ -601,7 +644,7 @@ def workout_show(identifier: str, as_json: bool, normalize_order: bool, db: Path
     classified_groups = []
     for group, sets in grouped.items():
         policy = next((item for item in policies if _matches(group[1], item)), None)
-        warmup_count = routine.warmup_set_count(policy.name) if routine and policy else 0
+        warmup_count = routine_warmup_count(routine, policy)
         working = working_sets(sets, policy.sets if policy else None, warmup_count)
         working_ids = {id(item) for item in working}
         classified_groups.append(

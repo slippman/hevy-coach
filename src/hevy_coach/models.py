@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from enum import Enum
 
 
@@ -67,6 +67,16 @@ class ExercisePolicy:
     equipment: str | None = None
     available_weights: tuple[float, ...] = ()
     max_increase_percent: float | None = None
+    plan_type: str = "self_made"
+    role: str | None = None
+    progression_max_rpe: float = 8.5
+    effort_min_rpe: float | None = None
+    rest_seconds: tuple[int, int] | None = None
+    load_multiplier: float = 1
+    reps_per_10_lbs: float = 2
+    minimum_weight: float = 0
+    warmup_increment: float = 5
+    history_since: date | None = None
 
 
 @dataclass(frozen=True)
@@ -112,6 +122,8 @@ class RoutinePolicy:
     warmup_set_counts: tuple[tuple[str, int], ...] = ()
     working_set_counts: tuple[tuple[str, int], ...] = ()
     supersets: tuple[SupersetPolicy, ...] = ()
+    warmup_protocol: tuple[tuple[float, int], ...] = ()
+    warmup_rest_seconds: int = 60
 
     def warmup_set_count(self, exercise: str) -> int:
         return dict(self.warmup_set_counts).get(exercise, 0)

@@ -20,9 +20,12 @@ def review_order(
     positions = tuple(
         next(
             (
-                expected[policy.name]
-                for policy in policies
-                if policy.name in expected and _matches(name, policy)
+                position
+                for expected_name, position in expected.items()
+                if any(
+                    _matches(name, policy) and _matches(expected_name, policy)
+                    for policy in policies
+                )
             ),
             None,
         )

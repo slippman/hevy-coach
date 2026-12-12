@@ -103,6 +103,29 @@ def test_compare_prepares_update_and_preserves_unrelated_routine_fields() -> Non
     assert comparison.update_payload["exercises"][1]["sets"] == [_set(20, 8)]
 
 
+@pytest.mark.parametrize("saved_rest,expected", [(90, 210), (None, 210), (180, 180), (240, 240)])
+def test_plan_rest_ranges_are_previewed_without_changing_matching_sets(saved_rest, expected):
+    name = "Synthetic Press"
+    saved_sets = [_set(50, 6) for _ in range(3)]
+    api = FakeAPI(_routine(_exercise(name, saved_sets, rest_seconds=saved_rest)))
+    configured = RoutinePolicy("Strength A", "Strength A", (name,))
+    item = CardItem(
+        name,
+        50,
+        "3×6",
+        planned_sets=tuple(CardSet(i, 50, 6) for i in range(1, 4)),
+        canonical_exercise=name,
+        rest_seconds=(180, 240),
+    )
+    comparison = compare_routine(api, configured, [item], [_policy(name)])
+    output = comparison.update_payload["exercises"][0]
+    assert output["rest_seconds"] == expected
+    assert output["sets"] == saved_sets
+    assert output["notes"] == "Keep exercise note"
+    assert comparison.has_updates == (saved_rest != expected)
+    assert api.saved["exercises"][0]["rest_seconds"] == saved_rest
+
+
 def test_compare_handles_warmup_bodyweight_duration_and_rounding() -> None:
     api = FakeAPI(
         _routine(

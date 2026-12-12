@@ -255,6 +255,27 @@ def compare_routine(
             if updatable:
                 output["sets"] = desired
 
+        # Existing plans keep their rest settings. Plans with explicit rest ranges
+        # can preview a correction without replacing any set or note.
+        if (
+            item.rest_seconds is not None
+            and warmups_match
+            and len(desired) - item.warmup_count
+            == configured_routine.working_set_count(policy.name, policy.sets)
+        ):
+            minimum, maximum = item.rest_seconds
+            actual_rest = original.get("rest_seconds")
+            if actual_rest is None or not minimum <= actual_rest <= maximum:
+                target_rest = (minimum + maximum) // 2
+                differences.append(
+                    RoutineDifference(
+                        item.exercise,
+                        f"rest {actual_rest} sec",
+                        f"rest {target_rest} sec ({minimum}–{maximum} sec allowed)",
+                    )
+                )
+                output["rest_seconds"] = target_rest
+
     for canonical, item in card_by_name.items():
         if canonical not in found and canonical in policy_by_name:
             differences.append(

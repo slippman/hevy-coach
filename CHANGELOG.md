@@ -9,6 +9,15 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Keep multiple training plans in separate config files and choose a default in a top-level
+  config. Cards and reports accept `--plan` to switch for one command while the original
+  coaching method and workout history stay available.
+- Added configurable BLS coaching: one qualifying top-rep set can advance the load, primary
+  and accessory lifts have separate effort and rest targets, and the first exercise gets
+  two warm-up sets based on its working weight. Recommendations follow manually logged load
+  changes and wait for effort information instead of guessing. New routines can use configured
+  starting weights before their first logged session.
+
 - Workout details now flag exercises logged out of the configured order. They keep the logged
   order by default; use `workout show --normalize-order` to view the expected routine order.
 - Gym cards can now point out when a saved Hevy routine differs from the next-session plan. With
