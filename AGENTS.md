@@ -1,5 +1,30 @@
 # Contributor instructions
 
+## Running gym cards
+
+- Use the existing `uv run hevy-coach` CLI for workout syncs, gym cards, and saved
+  routine updates. These are operational tasks; they do not require source changes.
+- When asked to sync and generate a card, run `sync` first, then
+  `gym-card --workout "<title>" --explain`.
+- If a partial title matches multiple stored titles, use `workout list` to inspect
+  their dates. Choose the most recently used title when the alternatives are clearly
+  spacing or punctuation variants of the same routine, then pass its exact title.
+  Ask only when the matches represent genuinely different routines.
+- Generating a card does not authorize updating Hevy. An explicit follow-up such as
+  "Update Hevy" authorizes applying the card just shown to that saved routine.
+- For an authorized update, run `gym-card --workout "<exact title>" --update-hevy`
+  in an interactive terminal. Check that the preview matches the approved card, then
+  answer the CLI confirmation with `y`. If the targets have changed, show the new
+  preview and obtain approval before applying them.
+- After updating, run the same gym-card command without `--update-hevy` and verify
+  that Hevy reports the saved routine matches. If already updated and verified in
+  the current exchange, acknowledge that result without repeating the write.
+- If sandbox restrictions block uv's cache or API access, request the required
+  command escalation. User authorization for a routine update does not bypass tool
+  permissions. Report a rejected action accurately; never claim success without it.
+- Keep personal titles and generated cards out of tracked files. Use generic
+  placeholders in instructions and examples.
+
 ## Validation
 
 Before finishing a change, run:

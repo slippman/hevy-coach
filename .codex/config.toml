@@ -1,0 +1,16 @@
+default_permissions = "hevy-project"
+
+[features]
+network_proxy = true
+
+[permissions.hevy-project]
+extends = ":workspace"
+
+[permissions.hevy-project.network]
+enabled = true
+
+[permissions.hevy-project.network.domains]
+"api.hevyapp.com" = "allow"
+
+[permissions.hevy-project.filesystem]
+"~/.cache/uv" = "write"
