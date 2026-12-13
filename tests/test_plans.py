@@ -346,3 +346,24 @@ def test_report_classifies_old_plan_warmups_without_changing_selected_rules(regi
     assert len(incline["warmup_sets"]) == 1
     assert len(incline["working_sets"]) == 1
     assert payload["recommendations"][0]["weight"] == 90
+
+
+@pytest.mark.parametrize(
+    "values,expected_weight,expected_reps",
+    [
+        ([(100, 6, 8)] * 3, 110, [4, 4, 4]),
+        ([(100, 4, 8)] * 3, 100, [5, 4, 4]),
+        ([(100, 4, None)] * 2, 100, [4, 4]),
+        ([], 95, [4, 4, 4]),
+    ],
+)
+def test_bls_reports_include_actionable_targets(values, expected_weight, expected_reps):
+    from hevy_coach.persistent_report import markdown
+
+    rows = records(values) if values else records([(10, 2, 5)], name="Unrelated Lift")
+    payload = report_payload(rows, [policy(starting_weight=95)])
+    target = payload["recommendations"][0]
+    assert target["weight"] == expected_weight
+    assert target["target_reps"] == expected_reps
+    rendered = markdown(payload)
+    assert f"{expected_weight} lb × {'/'.join(map(str, expected_reps))} reps" in rendered

@@ -65,8 +65,16 @@ def report_payload(
     )
     recommendations = []
     for policy in policies:
-        item = shared_exercise_decision(history, policy, routine, source_routines).recommendation
-        recommendations.append({**asdict(item), "action": item.action.value})
+        decision = shared_exercise_decision(history, policy, routine, source_routines)
+        item = decision.recommendation
+        recommendations.append(
+            {
+                **asdict(item),
+                "action": item.action.value,
+                "target_reps": list(decision.target_reps),
+                "target_durations": list(decision.target_durations),
+            }
+        )
     duration = int((first.ended_at - first.started_at).total_seconds()) if first.ended_at else None
     return {
         "workout": {
@@ -114,9 +122,23 @@ def markdown(payload: dict) -> str:
             f"Last-set RPE: {exercise['last_set_rpe'] if exercise['last_set_rpe'] is not None else 'not logged'}"
         )
         lines.append("")
-    lines.extend(["## Next session", "", "| Exercise | Action | Recommendation |", "|---|---|---|"])
+    lines.extend(
+        [
+            "## Next session",
+            "",
+            "| Exercise | Action | Target | Recommendation |",
+            "|---|---|---|---|",
+        ]
+    )
     for item in payload["recommendations"]:
-        lines.append(f"| {item['exercise']} | {item['action']} | {item['message']} |")
+        if item.get("target_durations"):
+            target = "/".join(f"{value}s" for value in item["target_durations"])
+        elif item.get("target_reps"):
+            reps = "/".join(str(value) for value in item["target_reps"])
+            target = f"{_weight(item['weight'])} × {reps} reps"
+        else:
+            target = "—"
+        lines.append(f"| {item['exercise']} | {item['action']} | {target} | {item['message']} |")
     return "\n".join(lines) + "\n"
 
 

@@ -30,6 +30,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and reports still use history logged under older names.
 - Reports classify logged warm-ups using the workout's original plan while applying
   the selected plan's coaching rules.
+- Reports include the next session's load and rep targets in Markdown and JSON.
 
 ## [0.3.0] - 2026-12-12
 
