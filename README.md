@@ -6,7 +6,7 @@ overwritten CSV—is the source of truth.
 
 ## Releases
 
-The current package version is `0.3.0`. We use [Semantic Versioning](https://semver.org/):
+The current package version is `0.4.0`. We use [Semantic Versioning](https://semver.org/):
 increment MAJOR for breaking command or data-format changes, MINOR for backward-compatible
 features, and PATCH for backward-compatible fixes. Add every user-facing change under
 `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md); when releasing, move those entries into a dated
