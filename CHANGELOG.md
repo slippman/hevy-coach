@@ -7,6 +7,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-12
+
 ### Added
 
 - Workout details now flag exercises logged out of the configured order. They keep the logged
@@ -91,6 +93,7 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Optional macOS clipboard output and JSON gym-card output.
 - Git protection for local workout data stored under `data/`.
 
-[Unreleased]: https://github.com/slippman/hevy-coach/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/slippman/hevy-coach/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/slippman/hevy-coach/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/slippman/hevy-coach/releases/tag/v0.2.0
 [0.1.0]: https://github.com/slippman/hevy-coach/releases/tag/v0.1.0
