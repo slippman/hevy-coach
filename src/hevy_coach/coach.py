@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import replace
+from math import ceil
 
 from .config import resolve_routine
 from .models import (
@@ -58,7 +59,12 @@ def _previous_weight(policy: ExercisePolicy, current: float) -> float | None:
 def _latest_working_sets(
     records: Iterable[SetRecord], policy: ExercisePolicy, warmup_set_count: int = 0
 ) -> list[SetRecord]:
-    matches = [record for record in records if _matches(record.exercise, policy)]
+    matches = [
+        record
+        for record in records
+        if _matches(record.exercise, policy)
+        and (policy.history_since is None or local_date(record.started_at) >= policy.history_since)
+    ]
     if not matches:
         return []
     latest = max(record.started_at for record in matches)
@@ -114,7 +120,7 @@ def coaching_history(
     for (title, _, exercise), session in groups.items():
         routine = resolve_routine(title, routines)
         policy = next((item for item in policies if _matches(exercise, item)), None)
-        count = routine.warmup_set_count(policy.name) if routine and policy else 0
+        count = routine_warmup_count(routine, policy)
         ordered = sorted(session, key=lambda record: record.set_index)
         working = working_sets(ordered, warmup_set_count=count)
         normalized.extend(
@@ -122,6 +128,14 @@ def coaching_history(
             for record in ordered
         )
     return normalized
+
+
+def routine_warmup_count(routine: RoutinePolicy | None, policy: ExercisePolicy | None) -> int:
+    if routine is None or policy is None:
+        return 0
+    return max(
+        (count for name, count in routine.warmup_set_counts if _matches(name, policy)), default=0
+    )
 
 
 def _successful_ceiling_session(sets: list[SetRecord], policy: ExercisePolicy) -> bool:
@@ -178,6 +192,9 @@ def next_session_target(
     warmup_set_count: int = 0,
 ) -> tuple[float | None, list[int]]:
     """Return a ceiling-safe next load and rep targets from resolved policy."""
+    if policy.plan_type == "bls":
+        decision = _bls_decision(sets, policy)
+        return decision.target_weight, list(decision.target_reps)
     weight = next((item.weight for item in reversed(sets) if item.weight is not None), None)
     logged = [item.reps for item in sets if item.reps is not None]
     if not logged:
@@ -254,6 +271,8 @@ def recommend_exercise(
 ) -> Recommendation:
     materialized = list(records)
     sets = _latest_working_sets(materialized, policy, warmup_set_count)
+    if policy.plan_type == "bls":
+        return _bls_decision(sets, policy).recommendation
     history_status = "limited" if _session_count(materialized, policy) <= 1 else "established"
     if not sets:
         start = policy.starting_weight
@@ -540,6 +559,8 @@ def exercise_decision(
     """Return targets and a concise explanation from one recommendation decision."""
     materialized = list(records)
     sets = _latest_working_sets(materialized, policy, warmup_set_count)
+    if policy.plan_type == "bls":
+        return _bls_decision(sets, policy)
     history_status = "limited" if _session_count(materialized, policy) <= 1 else "established"
     recommendation = recommend_exercise(
         materialized, policy, warmup_set_count, fill_target_sets=fill_target_sets
@@ -622,6 +643,86 @@ def exercise_decision(
             item.duration_seconds for item in sets if item.duration_seconds is not None
         ),
         last_rpe=next((item.rpe for item in reversed(sets) if item.rpe is not None), None),
+        rep_min=policy.rep_min,
+        rep_max=policy.rep_max,
+    )
+
+
+def _bls_decision(sets: list[SetRecord], policy: ExercisePolicy) -> ExerciseDecision:
+    """Use set-specific effort and the latest manually chosen load as the baseline."""
+    weighted = [item for item in sets if item.weight is not None and item.reps is not None]
+    weight = weighted[-1].weight if weighted else policy.starting_weight
+    current = [item for item in weighted if item.weight == weight]
+    logged = tuple(item.reps for item in current)
+    action = Action.HOLD_WEIGHT
+    reason = DecisionReason.HOLD
+    reps = tuple(min(policy.rep_max, rep) for rep in logged[: policy.sets])
+    message = "Repeat the logged load and reps; record effort on each set before progressing."
+    if not weighted:
+        action = Action.INSUFFICIENT_DATA
+        reason = DecisionReason.LIMITED_HISTORY
+        reps = (policy.rep_min,) * policy.sets if weight is not None else ()
+        message = "Use the configured starting load as a provisional baseline; check technique and effort."
+    else:
+        qualified = [
+            item
+            for item in current
+            if item.reps >= policy.rep_max
+            and item.rpe is not None
+            and item.rpe <= policy.progression_max_rpe
+        ]
+        # Never use an earlier ceiling at a lower load to undo a manual increase.
+        if qualified:
+            candidate = _next_weight(policy, weight)
+            if candidate is not None:
+                loss = ceil(
+                    (candidate - weight) * policy.load_multiplier / 10 * policy.reps_per_10_lbs
+                )
+                projected = min(policy.rep_max, max(item.reps for item in qualified)) - loss
+                if projected >= policy.rep_min:
+                    weight = candidate
+                    reps = (projected,) * min(len(weighted), policy.sets)
+                    action = Action.INCREASE_WEIGHT
+                    reason = DecisionReason.WEIGHT_UP
+                    message = f"One top-rep set at the current load met the {policy.role} effort limit (RPE ≤ {policy.progression_max_rpe:g}); increase one available increment. Rep loss is an estimate."
+                else:
+                    message = "Hold: the next available load would put the estimated reps below the plan range."
+            else:
+                message = "Hold: no reasonable configured weight increase is available."
+        elif any(item.reps >= policy.rep_max and item.rpe is None for item in current):
+            message = "Hold: log effort on the top-rep set; another set's RPE cannot establish its reserve."
+        elif current and all(
+            item.rpe is not None and item.rpe <= policy.progression_max_rpe for item in current
+        ):
+            targets = list(reps)
+            if targets and min(targets) < policy.rep_max:
+                index = min(range(len(targets)), key=targets.__getitem__)
+                targets[index] += 1
+                reps = tuple(targets)
+                action = Action.ADD_REPS
+                reason = DecisionReason.ADD_REPS
+                message = "Build reps at the manually logged weight while staying within the plan's effort target."
+        else:
+            message = "Hold the manually logged load and reps; effort is missing or above the plan target. Reduce the load if needed to keep the prescribed reserve."
+    evidence = (
+        "; ".join(
+            f"{item.weight:g}×{item.reps} at RPE {item.rpe if item.rpe is not None else 'not logged'}"
+            for item in weighted
+        )
+        or "No matching exercise history"
+    )
+    recommendation = Recommendation(
+        policy.name, action, weight, message, evidence, "established" if weighted else "new"
+    )
+    return ExerciseDecision(
+        recommendation,
+        weight,
+        reason,
+        target_reps=reps,
+        explanation=message,
+        last_weight=weighted[-1].weight if weighted else None,
+        last_reps=logged,
+        last_rpe=current[-1].rpe if current else None,
         rep_min=policy.rep_min,
         rep_max=policy.rep_max,
     )

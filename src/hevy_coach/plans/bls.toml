@@ -1,0 +1,119 @@
+# Generic examples, not personal routine names or tested individual starting loads.
+# Source: Bigger Leaner Stronger Reference Guide, page 12.
+[plan]
+name = "Bigger Leaner Stronger"
+type = "bls"
+warmup_sets = [{ fraction = 0.5, reps = 6 }, { fraction = 0.7, reps = 4 }]
+warmup_rest_seconds = 60
+
+[defaults.global]
+sets = 3
+min_reps = 6
+max_reps = 8
+increment_lbs = 10
+reps_per_10_lbs = 2
+warmup_increment_lbs = 5
+
+# RPE is 10 minus reps from failure. Use the guide's conservative reserve targets.
+[defaults.roles.primary]
+progression_max_rpe = 8
+effort_min_rpe = 7
+rest_seconds = [180, 240]
+
+[defaults.roles.accessory]
+progression_max_rpe = 9
+effort_min_rpe = 8
+rest_seconds = [120, 180]
+
+[defaults.equipment.barbell]
+minimum_weight_lbs = 45
+
+[defaults.equipment.dumbbell]
+increment_lbs = 5
+load_multiplier = 2
+available_weights_lbs = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100]
+max_increase_percent = 25
+
+[routines]
+names = ["Strength Push", "Strength Pull", "Strength Lower"]
+
+[workouts."Strength Push"]
+exercise_order = ["Bench Press (Barbell)", "Incline Bench Press (Barbell)", "Bench Press (Dumbbell)", "Triceps Pushdown"]
+warmup_set_counts = { "Bench Press (Barbell)" = 2 }
+
+[workouts."Strength Pull"]
+exercise_order = ["Deadlift (Barbell)", "Dumbbell Row", "Lat Pulldown (Cable)", "Bicep Curl (Dumbbell)"]
+warmup_set_counts = { "Deadlift (Barbell)" = 2 }
+
+[workouts."Strength Lower"]
+exercise_order = ["Squat (Barbell)", "Seated Leg Curl (Machine)", "Leg Press (Machine)", "Lunge (Dumbbell)"]
+warmup_set_counts = { "Squat (Barbell)" = 2 }
+
+[exercises."Bench Press (Barbell)"]
+role = "primary"
+equipment = "barbell"
+min_reps = 4
+max_reps = 6
+starting_weight = 95
+
+[exercises."Incline Bench Press (Barbell)"]
+role = "primary"
+equipment = "barbell"
+min_reps = 4
+max_reps = 6
+starting_weight = 65
+
+[exercises."Bench Press (Dumbbell)"]
+role = "primary"
+equipment = "dumbbell"
+aliases = ["DB Bench", "Dumbbell Bench Press"]
+starting_weight = 30
+
+[exercises."Triceps Pushdown"]
+role = "accessory"
+starting_weight = 30
+
+[exercises."Deadlift (Barbell)"]
+role = "primary"
+equipment = "barbell"
+min_reps = 4
+max_reps = 6
+starting_weight = 135
+
+[exercises."Dumbbell Row"]
+role = "primary"
+equipment = "dumbbell"
+min_reps = 4
+max_reps = 6
+starting_weight = 30
+
+[exercises."Lat Pulldown (Cable)"]
+role = "accessory"
+aliases = ["Lat Pulldown"]
+starting_weight = 80
+
+[exercises."Bicep Curl (Dumbbell)"]
+role = "accessory"
+equipment = "dumbbell"
+aliases = ["DB Curl", "Dumbbell Curl", "Alternating Dumbbell Curl"]
+starting_weight = 15
+
+[exercises."Squat (Barbell)"]
+role = "primary"
+equipment = "barbell"
+min_reps = 4
+max_reps = 6
+starting_weight = 135
+
+[exercises."Seated Leg Curl (Machine)"]
+role = "accessory"
+starting_weight = 50
+
+[exercises."Leg Press (Machine)"]
+role = "primary"
+starting_weight = 185
+
+[exercises."Lunge (Dumbbell)"]
+role = "accessory"
+equipment = "dumbbell"
+starting_weight = 20

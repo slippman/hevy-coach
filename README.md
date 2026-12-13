@@ -6,7 +6,7 @@ overwritten CSV—is the source of truth.
 
 ## Releases
 
-The current package version is `0.3.0`. We use [Semantic Versioning](https://semver.org/):
+The current package version is `0.4.0`. We use [Semantic Versioning](https://semver.org/):
 increment MAJOR for breaking command or data-format changes, MINOR for backward-compatible
 features, and PATCH for backward-compatible fixes. Add every user-facing change under
 `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md); when releasing, move those entries into a dated
@@ -90,6 +90,33 @@ Persistent data lives here:
 - `data/reports/` — the newest and date-stamped Markdown reports.
 
 Those mutable data files are ignored by Git by default.
+
+### Local user data and instructions
+
+Use the ignored `data/` directory for personal configuration and workout data.
+The optional `data/user/` directory provides a home for local instructions and
+user-specific context:
+
+| Local file | Purpose |
+| --- | --- |
+| `data/user/AGENTS.md` | Private agent instructions and pointers to personal references |
+| `data/user/config.toml` | Optional private configuration or plan registry |
+| Other files under `data/` | Equipment notes, plan files, source references, history, and reports |
+
+For CLI commands, an explicit `--config` wins. Otherwise the command checks
+`user/config.toml` beside the selected database, then the existing `config.toml`
+beside that database, then the packaged generic defaults. A malformed selected
+config is reported rather than silently falling back to another plan.
+
+The public `AGENTS.md` tells agents to read the optional private instructions;
+this is an explicit lookup instruction, not an assumption that every agent tool
+automatically discovers ignored files. Personal references can stay anywhere under
+`data/` and be linked from those instructions, without duplicating them.
+
+Keep the tracked project instructions, defaults, tests, and examples generic.
+Ignoring a directory does not remove anything previously committed: inspect Git's
+tracked files and history before pushing. Personal source documents, local paths,
+gym details, and credentials must not be copied into public documentation.
 
 ## Reports and coaching
 
@@ -236,6 +263,92 @@ To restore, close any running Hevy Coach command and replace `data/hevy.db` with
 copy. Keep backups outside this repository or in your preferred encrypted backup service.
 
 ## Progression configuration
+
+### Plans
+
+You can keep several plans with separate, durable rules and choose a default in the
+private `data/config.toml`:
+
+```toml
+[plans]
+default = "bls"
+
+[plans.files]
+self_made = "plans/self-made.toml"
+bls = "plans/bls.toml"
+```
+
+Paths are relative to this top-level file, so changing your working directory does not change
+which rules load. Each referenced file contains a complete plan: its defaults, exercises,
+and routines. Plan files cannot point to another registry. Existing single-file configs still
+work unchanged and use the original coaching method.
+
+Before replacing an existing private config, copy it intact to `data/plans/self-made.toml`.
+Use [`src/hevy_coach/plans/bls.toml`](src/hevy_coach/plans/bls.toml) as the BLS template and
+edit its generic routine names and starting weights in your private copy. The template's
+starting weights are book examples, not tested personal prescriptions. A
+[`sample registry`](src/hevy_coach/plans/example.toml) is also included.
+Keep all personal plan files under the ignored `data/` directory.
+
+```bash
+uv run hevy-coach plans
+uv run hevy-coach gym-card --workout "Strength Push" --explain
+uv run hevy-coach gym-card --plan self_made --workout "Strength A" --explain
+uv run hevy-coach report --plan bls
+```
+
+`--plan` overrides the default for that card or report; it does not edit the registry.
+`--config` can point to either a registry or an individual plan file. New BLS routines can
+produce a card before their first logged session using configured starting weights.
+Switching plans never edits workout history. Source routine warm-up rules from all registered
+plans remain available when sharing exercise performance. A conflicting definition for the
+same routine is rejected rather than silently applying another plan's warm-up classification.
+
+### BLS rules
+
+The BLS plan uses `[plan] type = "bls"`; the original method uses `self_made` (also the default
+for older files). Each BLS exercise has an explicit `role = "primary"` or `"accessory"`.
+These roles are independent of rep ranges and compound/isolation categories. For example,
+a dumbbell bench press remains primary even with a 6–8 rep range.
+
+The included rules follow the supplied *Bigger Leaner Stronger Reference Guide*, page 12:
+
+- Finish one exercise's working sets before moving on. Rest 180–240 seconds for primary
+  exercises and 120–180 seconds for accessories. Cards show both the rest range and effort
+  target; an approved Hevy update corrects a rest timer only when it falls outside that range.
+- Warm up on the first exercise: 6 reps at about 50% of working weight, then 4 reps at about
+  70%, resting 60 seconds after each. Warm-up loads follow the recommended working load,
+  round to `warmup_increment_lbs`, and respect `minimum_weight_lbs` (such as an empty bar).
+  These percentages prescribe future warm-ups; they never reclassify lighter logged sets.
+- Increase weight after **one** top-rep working set at the current load meets its role's
+  effort limit. The qualifying set needs its own logged RPE; missing effort or RPE logged
+  only on a different set cannot justify an increase. This applies even on the first session.
+- The guide distinguishes "good reps left" from reps to failure. The template uses its
+  conservative failure-reserve targets: RPE 7–8 for primary exercises (2–3 reps from failure)
+  and RPE 8–9 for accessories (1–2 reps from failure). Set `effort_min_rpe` and
+  `progression_max_rpe` under `[defaults.roles.primary]` and `[defaults.roles.accessory]`
+  to change these limits explicitly.
+- Below the ceiling, build reps while keeping the load and effort target. Missing effort or
+  excessive effort holds the actual logged prescription for review. There is no forced
+  increase to the configured rep minimum after a difficult set.
+- `reps_per_10_lbs = 2` estimates the rep loss after a load increase. `load_multiplier = 2`
+  on dumbbells accounts for two hands when weights are logged per dumbbell; barbell weights
+  include the bar and use 1. Available weights and maximum percentage jumps still apply.
+  An increment whose estimated reps fall below the range is held for review.
+
+Your latest manually logged load is the baseline, including increases or decreases within a
+session. A ceiling reached at an earlier, lower load does not trigger another increase after
+you have already raised the weight. An incomplete workout is not filled with invented sets,
+and an incomplete prescription cannot shorten a saved routine. Configured starting weights
+are used only when no eligible history exists. To deliberately establish a new baseline
+without deleting an old or incorrectly logged session, set `history_since = "2026-01-01"`
+on that exercise and provide a `starting_weight`; older records remain stored and browsable.
+
+Coaching is advisory. Sync imports the weights and reps you log; cards and reports recommend
+the next session. Nothing writes a recommendation to Hevy without `--update-hevy` and the
+existing confirmation. Personal starting loads are not automatically reset to book defaults.
+
+### Original progression rules
 
 [`src/hevy_coach/default_config.toml`](src/hevy_coach/default_config.toml) shows the available
 routine and exercise settings. Copy it to the ignored `data/config.toml` for everyday use, or pass

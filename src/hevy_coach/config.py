@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import tomllib
+from dataclasses import replace
+from datetime import date
 from importlib.resources import files
 from pathlib import Path
 
@@ -8,6 +10,85 @@ from .models import ExercisePolicy, RoutinePolicy, SupersetPolicy
 
 VALID_CATEGORIES = {"compound", "isolation", "core"}
 VALID_PROGRESSIONS = {"weighted_reps", "bodyweight_reps", "duration"}
+
+
+def plan_paths(path: str | Path | None = None) -> tuple[str | None, dict[str, Path]]:
+    source = Path(path) if path else default_config_path()
+    with source.open("rb") as handle:
+        data = tomllib.load(handle)
+    registry = data.get("plans")
+    if registry is None:
+        return None, {}
+    entries = registry.get("files", {})
+    default = registry.get("default")
+    if not entries or default not in entries:
+        raise ValueError("plans.default must name an entry in plans.files")
+    return default, {
+        name: (source.parent / filename).resolve() for name, filename in entries.items()
+    }
+
+
+def resolve_plan_path(path: str | Path | None = None, plan: str | None = None) -> Path:
+    default, paths = plan_paths(path)
+    if not paths:
+        if plan is not None:
+            raise ValueError("--plan requires a config with plans.default and plans.files")
+        return Path(path) if path else default_config_path()
+    selected = plan if plan is not None else default
+    if selected not in paths:
+        raise ValueError(f"Unknown plan {selected!r}; choose from {', '.join(paths)}")
+    target = paths[selected]
+    if not target.is_file():
+        raise ValueError(f"Plan {selected!r} config does not exist: {target}")
+    with target.open("rb") as handle:
+        if "plans" in tomllib.load(handle):
+            raise ValueError(
+                "Plan files must contain rules and routines, not another plan registry"
+            )
+    return target
+
+
+def load_history_routines(path: str | Path | None = None) -> list[RoutinePolicy]:
+    """Retain source warm-up rules when sharing performance across plans."""
+    _, paths = plan_paths(path)
+    if not paths:
+        return load_routine_policies(path)
+    routines = []
+    for name in paths:
+        for routine in load_routine_policies(path, name):
+            existing = resolve_routine(routine.title, routines)
+            if existing is not None and existing != routine:
+                raise ValueError(f"Conflicting history rules for routine {routine.title!r}")
+            if existing is None:
+                routines.append(routine)
+    return routines
+
+
+def load_history_policies(path: str | Path | None = None) -> list[ExercisePolicy]:
+    """Keep historical aliases available after selecting another default plan."""
+    default, paths = plan_paths(path)
+    if not paths:
+        return load_config(path)[1]
+    policies: list[ExercisePolicy] = []
+    for plan in [default, *(name for name in paths if name != default)]:
+        for policy in load_config(path, plan)[1]:
+            names = {name.casefold() for name in (policy.name, *policy.aliases)}
+            existing = next(
+                (
+                    item
+                    for item in policies
+                    if names & {name.casefold() for name in (item.name, *item.aliases)}
+                ),
+                None,
+            )
+            if existing is None:
+                policies.append(policy)
+            else:
+                aliases = tuple(dict.fromkeys((*existing.aliases, policy.name, *policy.aliases)))
+                policies[policies.index(existing)] = replace(
+                    existing, aliases=tuple(name for name in aliases if name != existing.name)
+                )
+    return policies
 
 
 def _positive_int(value: object, label: str) -> int:
@@ -29,8 +110,31 @@ def default_config_path() -> Path:
     return Path(str(files("hevy_coach").joinpath("default_config.toml")))
 
 
-def load_config(path: str | Path | None = None) -> tuple[list[str], list[ExercisePolicy]]:
-    source = Path(path) if path else default_config_path()
+def load_config(
+    path: str | Path | None = None, plan: str | None = None
+) -> tuple[list[str], list[ExercisePolicy]]:
+    """Use selected rules while retaining aliases from registered plans."""
+    routines, policies = _load_plan_config(path, plan)
+    _, paths = plan_paths(path)
+    for name in paths:
+        for historical in _load_plan_config(path, name)[1]:
+            historical_names = {n.casefold() for n in (historical.name, *historical.aliases)}
+            for index, policy in enumerate(policies):
+                if historical_names & {n.casefold() for n in (policy.name, *policy.aliases)}:
+                    aliases = list(policy.aliases)
+                    known = {n.casefold() for n in (policy.name, *aliases)}
+                    for alias in (historical.name, *historical.aliases):
+                        if alias.casefold() not in known:
+                            aliases.append(alias)
+                            known.add(alias.casefold())
+                    policies[index] = replace(policy, aliases=tuple(aliases))
+    return routines, policies
+
+
+def _load_plan_config(
+    path: str | Path | None = None, plan: str | None = None
+) -> tuple[list[str], list[ExercisePolicy]]:
+    source = resolve_plan_path(path, plan)
     with source.open("rb") as handle:
         data = tomllib.load(handle)
 
@@ -39,17 +143,26 @@ def load_config(path: str | Path | None = None) -> tuple[list[str], list[Exercis
     global_default = defaults.get("global", {})
     categories = defaults.get("categories", {})
     equipment_defaults = defaults.get("equipment", {})
+    plan_type = data.get("plan", {}).get("type", "self_made")
+    if plan_type not in {"self_made", "bls"}:
+        raise ValueError(f"Unknown plan type {plan_type!r}")
     policies = []
     for name, values in data.get("exercises", {}).items():
         category = str(values.get("category", "global"))
         if category != "global" and category not in VALID_CATEGORIES:
             raise ValueError(f"exercise {name!r} has unknown category {category!r}")
         equipment = str(values["equipment"]) if "equipment" in values else None
+        role = values.get("role")
+        if role is not None and role not in {"primary", "accessory"}:
+            raise ValueError(f"exercise {name!r} has unknown role {role!r}")
+        if plan_type == "bls" and role is None:
+            raise ValueError(f"BLS exercise {name!r} requires an explicit primary/accessory role")
         if equipment and equipment not in equipment_defaults:
             raise ValueError(f"exercise {name!r} has unknown equipment {equipment!r}")
         inherited = {
             **global_default,
             **categories.get(category, {}),
+            **defaults.get("roles", {}).get(role, {}),
             **equipment_defaults.get(equipment, {}),
             **values,
         }
@@ -113,9 +226,48 @@ def load_config(path: str | Path | None = None) -> tuple[list[str], list[Exercis
                 equipment=equipment,
                 available_weights=available_weights,
                 max_increase_percent=max_increase_percent,
+                plan_type=plan_type,
+                role=role,
+                progression_max_rpe=float(inherited.get("progression_max_rpe", 8.5)),
+                effort_min_rpe=(
+                    float(inherited["effort_min_rpe"]) if "effort_min_rpe" in inherited else None
+                ),
+                rest_seconds=(
+                    tuple(int(v) for v in inherited["rest_seconds"])
+                    if "rest_seconds" in inherited
+                    else None
+                ),
+                load_multiplier=float(inherited.get("load_multiplier", 1)),
+                reps_per_10_lbs=float(inherited.get("reps_per_10_lbs", 2)),
+                minimum_weight=float(inherited.get("minimum_weight_lbs", 0)),
+                warmup_increment=float(inherited.get("warmup_increment_lbs", 5)),
+                history_since=date.fromisoformat(str(values["history_since"]))
+                if "history_since" in values
+                else None,
             )
         )
         policy = policies[-1]
+        if not 0 < policy.progression_max_rpe <= 10:
+            raise ValueError(f"exercise {name!r} progression_max_rpe must be in (0, 10]")
+        if (
+            policy.effort_min_rpe is not None
+            and not 0 < policy.effort_min_rpe <= policy.progression_max_rpe
+        ):
+            raise ValueError(f"exercise {name!r} has an invalid effort RPE range")
+        if policy.rest_seconds is not None and (
+            len(policy.rest_seconds) != 2
+            or not 0 < policy.rest_seconds[0] <= policy.rest_seconds[1]
+        ):
+            raise ValueError(f"exercise {name!r} requires a positive ordered rest_seconds pair")
+        if (
+            policy.load_multiplier <= 0
+            or policy.reps_per_10_lbs <= 0
+            or policy.warmup_increment <= 0
+            or policy.minimum_weight < 0
+        ):
+            raise ValueError(f"exercise {name!r} has invalid load or warm-up settings")
+        if plan_type == "bls" and progression != "weighted_reps":
+            raise ValueError("BLS currently requires weighted_reps progression")
         if progression == "duration":
             durations = (
                 policy.duration_min_seconds,
@@ -132,10 +284,16 @@ def load_config(path: str | Path | None = None) -> tuple[list[str], list[Exercis
     return routines, policies
 
 
-def load_routine_policies(path: str | Path | None = None) -> list[RoutinePolicy]:
-    source = Path(path) if path else default_config_path()
+def load_routine_policies(
+    path: str | Path | None = None, plan: str | None = None
+) -> list[RoutinePolicy]:
+    source = resolve_plan_path(path, plan)
     with source.open("rb") as handle:
         data = tomllib.load(handle)
+    protocol = data.get("plan", {}).get("warmup_sets", [])
+    for item in protocol:
+        if not 0 < float(item["fraction"]) <= 1 or int(item["reps"]) <= 0:
+            raise ValueError("Warm-ups require fraction in (0, 1] and positive reps")
     return [
         RoutinePolicy(
             title=title,
@@ -161,6 +319,12 @@ def load_routine_policies(path: str | Path | None = None) -> list[RoutinePolicy]
                     rest_max_seconds=int(superset.get("rest_seconds", [0, 0])[1]),
                 )
                 for superset in values.get("supersets", [])
+            ),
+            warmup_protocol=tuple(
+                (float(item["fraction"]), int(item["reps"])) for item in protocol
+            ),
+            warmup_rest_seconds=_positive_int(
+                data.get("plan", {}).get("warmup_rest_seconds", 60), "warmup_rest_seconds"
             ),
         )
         for title, values in data.get("workouts", {}).items()

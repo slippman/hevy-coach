@@ -7,6 +7,31 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+### Added
+
+- Personal instructions and references can live in the ignored `data/user/` directory.
+  Commands automatically prefer its optional config over the older database-side
+  config, while explicit `--config` options still take priority.
+
+- Keep multiple training plans in separate config files and choose a default in a top-level
+  config. Cards and reports accept `--plan` to switch for one command while the original
+  coaching method and workout history stay available.
+- Added configurable BLS coaching: one qualifying top-rep set can advance the load, primary
+  and accessory lifts have separate effort and rest targets, and the first exercise gets
+  two warm-up sets based on its working weight. Recommendations follow manually logged load
+  changes and wait for effort information instead of guessing. New routines can use configured
+  starting weights before their first logged session.
+
+### Fixed
+
+- Switching plans keeps exercise aliases from the other registered plans, so cards
+  and reports still use history logged under older names.
+- Reports classify logged warm-ups using the workout's original plan while applying
+  the selected plan's coaching rules.
+- Reports include the next session's load and rep targets in Markdown and JSON.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added
@@ -93,7 +118,8 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Optional macOS clipboard output and JSON gym-card output.
 - Git protection for local workout data stored under `data/`.
 
-[Unreleased]: https://github.com/slippman/hevy-coach/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/slippman/hevy-coach/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/slippman/hevy-coach/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/slippman/hevy-coach/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/slippman/hevy-coach/releases/tag/v0.2.0
 [0.1.0]: https://github.com/slippman/hevy-coach/releases/tag/v0.1.0
