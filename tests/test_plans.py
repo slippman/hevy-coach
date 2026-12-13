@@ -274,3 +274,75 @@ def test_cli_can_select_unlogged_routine_with_default_or_override(registry, tmp_
         assert len(payload["exercises"]) == 4
         assert len(payload["exercises"][0]["sets"]) == 5
         assert payload["exercises"][0]["plan_type"] == "bls"
+
+
+@pytest.mark.parametrize("selected", [None, "modern", "original"])
+def test_selected_rules_retain_aliases_from_other_registered_plans(registry, selected):
+    _, policies = load_config(registry, selected)
+    triceps = next(p for p in policies if p.name == "Triceps Pushdown")
+    assert "Triceps Rope Pushdown" in triceps.aliases
+    assert triceps.plan_type == ("self_made" if selected == "original" else "bls")
+    assert triceps.rep_max == (10 if selected == "original" else 8)
+
+
+@pytest.mark.parametrize("command", ["gym-card", "report"])
+def test_coaching_cli_uses_historical_alias_with_selected_rules(
+    registry, tmp_path, monkeypatch, command
+):
+    import json
+
+    monkeypatch.delenv("HEVY_API_KEY", raising=False)
+    db = tmp_path / "hevy.db"
+    source = tmp_path / "history.csv"
+    source.write_text(
+        "title,start_time,exercise_title,set_index,set_type,weight_lbs,reps,rpe\n"
+        + "".join(
+            f"Strength A,2026-01-01 18:00:00,Triceps Rope Pushdown,{i},normal,60,8,9\n"
+            for i in range(3)
+        )
+    )
+    runner = CliRunner()
+    imported = runner.invoke(main, ["import", str(source), "--db", str(db)])
+    assert imported.exit_code == 0, imported.output
+    args = [command, "--config", str(registry), "--db", str(db), "--json"]
+    if command == "gym-card":
+        args += ["--workout", "Strength Push"]
+    result = runner.invoke(main, args)
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    if command == "gym-card":
+        triceps = next(p for p in payload["exercises"] if p["exercise"] == "Triceps Pushdown")
+        assert triceps["weight_lbs"] == 70
+        assert triceps["history_status"] != "new"
+        assert triceps["plan_type"] == "bls"
+    else:
+        assert payload["recommendations"][0]["weight"] == 70
+
+
+def test_report_classifies_old_plan_warmups_without_changing_selected_rules(registry, tmp_path):
+    import json
+
+    db = tmp_path / "hevy.db"
+    source = tmp_path / "history.csv"
+    source.write_text(
+        "title,start_time,exercise_title,set_index,set_type,weight_lbs,reps,rpe\n"
+        "Strength B,2026-01-01 18:00:00,Lat Pulldown (Cable),0,normal,40,10,5\n"
+        + "".join(
+            f"Strength B,2026-01-01 18:00:00,Lat Pulldown (Cable),{i},normal,80,8,9\n"
+            for i in range(1, 4)
+        )
+        + "Strength B,2026-01-01 18:00:00,Incline Bench Press (Dumbbell),0,normal,20,10,5\n"
+        + "Strength B,2026-01-01 18:00:00,Incline Bench Press (Dumbbell),1,normal,40,8,8\n"
+    )
+    runner = CliRunner()
+    assert runner.invoke(main, ["import", str(source), "--db", str(db)]).exit_code == 0
+    result = runner.invoke(main, ["report", "--config", str(registry), "--db", str(db), "--json"])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    lat, incline = payload["exercises"]
+    assert len(lat["warmup_sets"]) == 1
+    assert len(lat["working_sets"]) == 3
+    # An old-plan-only exercise still needs its source warm-up classification.
+    assert len(incline["warmup_sets"]) == 1
+    assert len(incline["working_sets"]) == 1
+    assert payload["recommendations"][0]["weight"] == 90

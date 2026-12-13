@@ -203,6 +203,7 @@ def report(
             history_records=history_records,
             routine=routine,
             history_routines=load_history_routines(config),
+            history_policies=load_history_policies(config),
         )
     rendered = markdown(payload)
     reports = db.parent / "reports"

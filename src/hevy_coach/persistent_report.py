@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import asdict, replace
+from dataclasses import asdict
 
 from .coach import coaching_history, shared_exercise_decision, working_sets
 from .models import ExercisePolicy, RoutinePolicy, SetRecord
@@ -36,29 +36,20 @@ def report_payload(
     history_records: list[SetRecord] | None = None,
     routine: RoutinePolicy | None = None,
     history_routines: list[RoutinePolicy] | None = None,
+    history_policies: list[ExercisePolicy] | None = None,
 ) -> dict:
     if not records:
         raise ValueError("No imported workouts available; run `hevy-coach import PATH` first.")
     first = records[0]
-    effective_policies = [
-        replace(policy, sets=routine.working_set_count(policy.name, policy.sets))
-        if routine
-        else policy
-        for policy in policies
-    ]
+    source_routines = (
+        history_routines if history_routines is not None else ([routine] if routine else [])
+    )
+    logged = coaching_history(
+        records, history_policies if history_policies is not None else policies, source_routines
+    )
     exercises = []
-    for title, sets in _group(records).items():
-        policy = next(
-            (
-                item
-                for item in effective_policies
-                if title.casefold()
-                in {item.name.casefold(), *(alias.casefold() for alias in item.aliases)}
-            ),
-            None,
-        )
-        warmup_set_count = routine.warmup_set_count(policy.name) if routine and policy else 0
-        working = working_sets(sets, policy.sets if policy else None, warmup_set_count)
+    for title, sets in _group(logged).items():
+        working = working_sets(sets)
         warmups = [item for item in sets if item not in working]
         last_rpe = next((item.rpe for item in reversed(working) if item.rpe is not None), None)
         exercises.append(
@@ -69,9 +60,6 @@ def report_payload(
                 "last_set_rpe": last_rpe,
             }
         )
-    source_routines = (
-        history_routines if history_routines is not None else ([routine] if routine else [])
-    )
     history = coaching_history(
         history_records if history_records is not None else records, policies, source_routines
     )

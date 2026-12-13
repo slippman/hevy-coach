@@ -113,6 +113,27 @@ def default_config_path() -> Path:
 def load_config(
     path: str | Path | None = None, plan: str | None = None
 ) -> tuple[list[str], list[ExercisePolicy]]:
+    """Use selected rules while retaining aliases from registered plans."""
+    routines, policies = _load_plan_config(path, plan)
+    _, paths = plan_paths(path)
+    for name in paths:
+        for historical in _load_plan_config(path, name)[1]:
+            historical_names = {n.casefold() for n in (historical.name, *historical.aliases)}
+            for index, policy in enumerate(policies):
+                if historical_names & {n.casefold() for n in (policy.name, *policy.aliases)}:
+                    aliases = list(policy.aliases)
+                    known = {n.casefold() for n in (policy.name, *aliases)}
+                    for alias in (historical.name, *historical.aliases):
+                        if alias.casefold() not in known:
+                            aliases.append(alias)
+                            known.add(alias.casefold())
+                    policies[index] = replace(policy, aliases=tuple(aliases))
+    return routines, policies
+
+
+def _load_plan_config(
+    path: str | Path | None = None, plan: str | None = None
+) -> tuple[list[str], list[ExercisePolicy]]:
     source = resolve_plan_path(path, plan)
     with source.open("rb") as handle:
         data = tomllib.load(handle)

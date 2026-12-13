@@ -22,6 +22,13 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   changes and wait for effort information instead of guessing. New routines can use configured
   starting weights before their first logged session.
 
+### Fixed
+
+- Switching plans keeps exercise aliases from the other registered plans, so cards
+  and reports still use history logged under older names.
+- Reports classify logged warm-ups using the workout's original plan while applying
+  the selected plan's coaching rules.
+
 ## [0.3.0] - 2026-12-12
 
 ### Added
