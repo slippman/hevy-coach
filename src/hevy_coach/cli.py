@@ -63,11 +63,13 @@ clipboard = Clipboard()
 
 
 def _config_for_database(config: Path | None, db: Path) -> Path | None:
-    """Prefer an explicit config, then a private config beside the database."""
+    """Prefer explicit config, private user config, then the legacy local config."""
     if config is not None:
         return config
-    local = db.parent / "config.toml"
-    return local if local.exists() else None
+    for local in (db.parent / "user" / "config.toml", db.parent / "config.toml"):
+        if local.exists():
+            return local
+    return None
 
 
 def _is_interactive() -> bool:

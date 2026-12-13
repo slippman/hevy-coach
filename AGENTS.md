@@ -1,21 +1,17 @@
 # Contributor instructions
 
-## Gym reference
+## Local user instructions
 
-- Before answering gym, equipment, exercise-substitution, or current-plan questions,
-  read `data/gym-reference.json` when it exists, then the relevant private plan config.
-  Use the local workout database for logged performance; sync through the CLI when
-  current Hevy data is needed.
-- Treat this reference as the starting point. Do not repeat equipment scouting or
-  research already resolved there. Research only an actual gap, conflicting or stale
-  information, or an explicit request to verify a source.
-- Prefer user-confirmed equipment observations over generic website inventories.
-  Keep confirmed facts, proposed substitutions, and changes actually applied to
-  local configs or saved Hevy routines distinct. Do not infer that editing a logged
-  workout also updated the saved routine.
-- Update the ignored reference when the user confirms new equipment, preferences,
-  substitutions, or corrections. Keep personal gym details and workout data out of
-  tracked instructions, examples, and commits.
+- Before user-specific coaching, equipment, or plan work, read
+  `data/user/AGENTS.md` if it exists and follow its references to private config,
+  preferences, equipment notes, and other user context.
+- Keep user-specific facts, instructions, source material, and audit reports under
+  the ignored `data/` directory. Public instructions and documentation must remain
+  generic; do not add personal paths, repository names, gym locations, or health notes.
+- The private plan configs own executable rules; synced workout history owns logged
+  performance. Keep reference notes, proposed changes, and applied changes distinct.
+- Never stage files from `data/`, including with `git add -f`. Check tracked files
+  and commit history for personal data before publishing.
 
 ## Running gym cards
 

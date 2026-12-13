@@ -9,6 +9,10 @@ uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Personal instructions and references can live in the ignored `data/user/` directory.
+  Commands automatically prefer its optional config over the older database-side
+  config, while explicit `--config` options still take priority.
+
 - Keep multiple training plans in separate config files and choose a default in a top-level
   config. Cards and reports accept `--plan` to switch for one command while the original
   coaching method and workout history stay available.

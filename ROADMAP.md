@@ -3,6 +3,11 @@
 This is a short, living list of planned improvements. It is not a release promise.
 Move completed items to [CHANGELOG.md](CHANGELOG.md) when they ship.
 
+## Next release
+
+- Target `0.4.0` after the BLS branch is merged: selectable training plans, BLS
+  progression rules, and private user settings.
+
 ## Next
 
 - Apply configured progression increments to gym-card weights when the recommendation is

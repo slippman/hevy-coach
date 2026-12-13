@@ -91,6 +91,33 @@ Persistent data lives here:
 
 Those mutable data files are ignored by Git by default.
 
+### Local user data and instructions
+
+Use the ignored `data/` directory for personal configuration and workout data.
+The optional `data/user/` directory provides a home for local instructions and
+user-specific context:
+
+| Local file | Purpose |
+| --- | --- |
+| `data/user/AGENTS.md` | Private agent instructions and pointers to personal references |
+| `data/user/config.toml` | Optional private configuration or plan registry |
+| Other files under `data/` | Equipment notes, plan files, source references, history, and reports |
+
+For CLI commands, an explicit `--config` wins. Otherwise the command checks
+`user/config.toml` beside the selected database, then the existing `config.toml`
+beside that database, then the packaged generic defaults. A malformed selected
+config is reported rather than silently falling back to another plan.
+
+The public `AGENTS.md` tells agents to read the optional private instructions;
+this is an explicit lookup instruction, not an assumption that every agent tool
+automatically discovers ignored files. Personal references can stay anywhere under
+`data/` and be linked from those instructions, without duplicating them.
+
+Keep the tracked project instructions, defaults, tests, and examples generic.
+Ignoring a directory does not remove anything previously committed: inspect Git's
+tracked files and history before pushing. Personal source documents, local paths,
+gym details, and credentials must not be copied into public documentation.
+
 ## Reports and coaching
 
 ```bash
